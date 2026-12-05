@@ -122,7 +122,21 @@ Default URLs (from `TicketTracker.Api/Properties/launchSettings.json`):
 
 CORS allows `http://localhost:5173` by default in `appsettings.Development.json` for the React frontend. HTTPS redirection is disabled in Development so HTTP CORS preflight requests from `http://localhost:5173` to `http://localhost:5285` succeed cleanly.
 
-### 5. Run Unit Tests
+### 5. Swagger / OpenAPI Documentation
+
+Interactive API documentation is configured in `TicketTracker.Api/Program.cs` and enabled only when `ASPNETCORE_ENVIRONMENT=Development` (the default in `launchSettings.json`):
+
+- **Swagger UI (HTTP):** `http://localhost:5285/swagger`
+- **Swagger UI (HTTPS profile):** `https://localhost:7107/swagger`
+- **OpenAPI Spec JSON:** `http://localhost:5285/openapi/v1.json` (or `https://localhost:7107/openapi/v1.json`)
+
+**Implementation details:**
+- `Microsoft.AspNetCore.OpenApi` (`11.0.0`) generates the `/openapi/v1.json` schema from `TicketsController` routes, DTO validation attributes, and `[ProducesResponseType]` metadata.
+- `Swashbuckle.AspNetCore.SwaggerUI` (`11.0.1`) serves the interactive UI at `/swagger` configured with `SwaggerEndpoint("/openapi/v1.json", "Ticket Tracker API v1")`.
+- In non-development environments (`IsDevelopment() == false`), both `MapOpenApi()` and `UseSwaggerUI()` are skipped so the spec and UI are not exposed publicly in production.
+- You can also exercise endpoints directly from `TicketTracker.Api/TicketTracker.Api.http`.
+
+### 6. Run Unit Tests
 
 ```bash
 dotnet test TicketTracker.slnx
