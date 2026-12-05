@@ -2,14 +2,22 @@
 
 A production-quality REST API backend for **Ticket Tracker**, built with ASP.NET Core (.NET 11), Entity Framework Core 11, and Azure SQL Database.
 
-## Technology Stack
+## Overview
 
-- **Framework:** ASP.NET Core Web API (.NET 11)
-- **Language:** C#
-- **ORM / Database:** Entity Framework Core 11 (`Microsoft.EntityFrameworkCore.SqlServer`, `Microsoft.EntityFrameworkCore.Design`) + Azure SQL Database
-- **API Documentation:** OpenAPI (`Microsoft.AspNetCore.OpenApi`) + Swagger UI (`Swashbuckle.AspNetCore.SwaggerUI`)
-- **Testing:** xUnit (`xunit`, `Microsoft.EntityFrameworkCore.InMemory`)
-- **Error Handling:** RFC `ProblemDetails` + `IExceptionHandler`
+The backend exposes REST endpoints to create, list (with status filtering, title search, and pagination), inspect, update, soft-delete, and summarize support tickets.
+
+### Architecture Flow
+
+```text
+Controller (TicketsController) -> Service (ITicketService / TicketService) -> EF Core (AppDbContext) -> Azure SQL Database
+```
+
+- **Controllers (`TicketsController`)** remain thin: they handle HTTP routing, model binding, and HTTP status mapping (`200`, `201`, `204`, `400`, `404`, `500`) using `ProblemDetails` / `ValidationProblemDetails`.
+- **Service layer (`TicketService`)** owns input normalization/validation, UTC timestamps, soft-delete semantics, database-side filtering/searching/pagination, and `GroupBy` summary aggregation.
+- **Data layer (`AppDbContext`)** defines schema constraints, default values, SQL check constraints, global soft-delete query filters, and indexes via Fluent API.
+- **DTO isolation:** EF Core entities are never returned directly from API endpoints.
+
+---
 
 ## Folder Structure
 
@@ -33,6 +41,8 @@ ticket-tracker-backend/
 │   ├── Migrations/
 │   │   ├── 20261204125554_InitialCreate.cs
 │   │   ├── 20261204125554_InitialCreate.Designer.cs
+│   │   ├── 20261205050823_AddTicketSoftDelete.cs
+│   │   ├── 20261205050823_AddTicketSoftDelete.Designer.cs
 │   │   └── AppDbContextModelSnapshot.cs
 │   ├── Properties/
 │   │   └── launchSettings.json
@@ -50,240 +60,125 @@ ticket-tracker-backend/
     └── TicketTracker.Tests.csproj
 ```
 
-### Architecture Flow
+---
 
-```text
-Controller (TicketsController) -> Service (ITicketService / TicketService) -> EF Core (AppDbContext) -> Azure SQL Database
-```
+## How to Set Up and Run
 
-- Controllers stay thin: they bind requests, delegate to `ITicketService`, and map outcomes to HTTP responses (`ProblemDetails` for errors).
-- Business rules, input normalization/validation, database queries, and database-side aggregations live in `TicketService`.
-- Entities are never returned directly from endpoints; strongly typed DTOs are used for all requests and responses.
-
-## Prerequisites
+### Prerequisites
 
 - [.NET 11 SDK](https://dotnet.microsoft.com/) (`11.0.100` or later)
 - EF Core CLI (`dotnet-ef` `11.0.0`):
   ```bash
   dotnet tool install --global dotnet-ef --version 11.0.0
   ```
-- An Azure SQL Database instance (or connection string)
+  *(On macOS zsh, ensure `~/.dotnet/tools` is on your `PATH`, or invoke `~/.dotnet/tools/dotnet-ef` directly.)*
+- An Azure SQL Database instance (with your client IP allowed in its firewall rules)
 
-## Package Installation Commands
-
-Packages are already referenced in the `.csproj` files. If setting up from scratch:
-
-```bash
-# TicketTracker.Api
-dotnet add TicketTracker.Api/TicketTracker.Api.csproj package Microsoft.AspNetCore.OpenApi --version 11.0.0
-dotnet add TicketTracker.Api/TicketTracker.Api.csproj package Microsoft.EntityFrameworkCore.SqlServer --version 11.0.0
-dotnet add TicketTracker.Api/TicketTracker.Api.csproj package Microsoft.EntityFrameworkCore.Design --version 11.0.0
-dotnet add TicketTracker.Api/TicketTracker.Api.csproj package Swashbuckle.AspNetCore.SwaggerUI --version 11.0.1
-
-# TicketTracker.Tests
-dotnet add TicketTracker.Tests/TicketTracker.Tests.csproj package Microsoft.EntityFrameworkCore.InMemory --version 11.0.0
-```
-
-Restore dependencies:
+### 1. Restore & Build
 
 ```bash
 dotnet restore TicketTracker.slnx
+dotnet build TicketTracker.slnx
 ```
 
-## Azure SQL & User Secrets Configuration
+### 2. Configure Azure SQL via User Secrets
 
-Connection strings are read from `ConnectionStrings:DefaultConnection`. Never store real database credentials in `appsettings.json` or source control.
+Connection strings are read from `ConnectionStrings:DefaultConnection`. Real credentials are never committed in `appsettings.json`.
 
-1. Initialize User Secrets (already initialized in `TicketTracker.Api.csproj`):
-
-   ```bash
-   dotnet user-secrets init --project TicketTracker.Api
-   ```
-
-2. Set your Azure SQL connection string in User Secrets:
-
-   ```bash
-   dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=tcp:<your-server>.database.windows.net,1433;Initial Catalog=<your-db>;Persist Security Info=False;User ID=<your-user>;Password=<your-password>;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;" --project TicketTracker.Api
-   ```
-
-   *(For Azure SQL, ensure your client IP address is allowed in the Azure SQL Server networking/firewall rules.)*
-
-3. For non-development environments, supply `ConnectionStrings__DefaultConnection` and `Cors__AllowedOrigins__0` via environment variables or secure secret management (e.g. Azure Key Vault / App Service Configuration).
-
-## Entity Framework Migrations
-
-Migrations are **not** executed automatically on application startup.
-
-Create a new migration (the `InitialCreate` migration is already generated):
+User Secrets is already initialized in `TicketTracker.Api.csproj`. Set your Azure SQL connection string:
 
 ```bash
-dotnet ef migrations add InitialCreate --project TicketTracker.Api --startup-project TicketTracker.Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=tcp:<your-server>.database.windows.net,1433;Initial Catalog=<your-db>;Persist Security Info=False;User ID=<your-user>;Password=<your-password>;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;" --project TicketTracker.Api
 ```
 
-Apply pending migrations to Azure SQL Database (after setting `ConnectionStrings:DefaultConnection`):
+For non-development deployments, provide `ConnectionStrings__DefaultConnection` and `Cors__AllowedOrigins__0` via environment variables or Azure App Service / Key Vault configuration.
+
+### 3. Apply Database Migrations
+
+Migrations are **not** run automatically on application startup. Apply all pending migrations (`InitialCreate` and `AddTicketSoftDelete`) before starting the API:
 
 ```bash
 dotnet ef database update --project TicketTracker.Api --startup-project TicketTracker.Api
 ```
 
-## Running the API
+To create a new migration after schema changes:
+
+```bash
+dotnet ef migrations add <MigrationName> --project TicketTracker.Api --startup-project TicketTracker.Api
+```
+
+### 4. Run the API
 
 ```bash
 dotnet run --project TicketTracker.Api
 ```
 
-Default development URLs from `launchSettings.json`:
+Default URLs (from `TicketTracker.Api/Properties/launchSettings.json`):
 
-- HTTP profile: `http://localhost:5285`
-- HTTPS profile (`dotnet run --project TicketTracker.Api --launch-profile https`): `https://localhost:7107` and `http://localhost:5285`
+- **HTTP profile:** `http://localhost:5285`
+- **HTTPS profile** (`dotnet run --project TicketTracker.Api --launch-profile https`): `https://localhost:7107` and `http://localhost:5285`
+- **Swagger UI (Development):** `http://localhost:5285/swagger`
+- **OpenAPI Spec JSON (Development):** `http://localhost:5285/openapi/v1.json`
 
-CORS is configured in `appsettings.Development.json` to allow requests from the React development server at `http://localhost:5173`.
+CORS allows `http://localhost:5173` by default in `appsettings.Development.json` for the React frontend. HTTPS redirection is disabled in Development so HTTP CORS preflight requests from `http://localhost:5173` to `http://localhost:5285` succeed cleanly.
 
-## Swagger / OpenAPI
-
-In `Development` mode:
-
-- **Swagger UI:** `http://localhost:5285/swagger` (or `https://localhost:7107/swagger`)
-- **OpenAPI Spec JSON:** `http://localhost:5285/openapi/v1.json`
-
-## Running Unit Tests
-
-Unit tests use xUnit and EF Core InMemory (`Microsoft.EntityFrameworkCore.InMemory`) so they run fast without requiring an Azure SQL connection. *(Note: InMemory tests validate service logic and query behavior, not SQL Server-specific collation or check-constraint execution.)*
+### 5. Run Unit Tests
 
 ```bash
 dotnet test TicketTracker.slnx
 ```
 
-## API Endpoints
+The test suite (`TicketServiceTests.cs`) runs 28 xUnit tests using EF Core InMemory (`Microsoft.EntityFrameworkCore.InMemory`), verifying CRUD, soft delete, filtering, case-insensitive search, pagination, summary aggregations, and validation rules without requiring a live Azure SQL connection.
 
-All endpoints return `application/json` and use `ProblemDetails` / `ValidationProblemDetails` for error responses (`400`, `404`, `500`).
+---
 
-### 1. List Tickets (Filter, Search, Paginate)
+## Technology Choices & Why
 
-`GET /api/tickets`
+| Choice | Why |
+| --- | --- |
+| **ASP.NET Core (.NET 11) Web API with Controllers** | Provides predictable attribute routing, automatic `[ApiController]` model validation (`ValidationProblemDetails`), and clean separation from the service layer without minimal-API boilerplate bloat. |
+| **Layered architecture (`Controller -> ITicketService -> AppDbContext`)** | Keeps HTTP concerns out of business logic while avoiding unnecessary abstractions like generic repositories over EF Core (`DbContext` already implements Unit of Work / Repository). |
+| **Entity Framework Core 11 + Azure SQL Server** | Gives strongly typed LINQ queries, Fluent API constraints (`HasMaxLength`, `HasCheckConstraint`, indexes), `EnableRetryOnFailure` transient fault handling for Azure SQL, and deterministic schema migrations. |
+| **Global soft delete (`IsDeleted`, `DeletedAt`, `HasQueryFilter`)** | Prevents accidental data loss while keeping all queries (`GET`, `PUT`, `DELETE`, `summary`) automatically excluding deleted records without repeating `.Where(t => !t.IsDeleted)` everywhere. |
+| **Database-side pagination & `GroupBy` summary aggregation** | Uses SQL `COUNT`/`OFFSET-FETCH` and `GROUP BY` projections with `AsNoTracking()` so memory usage stays constant regardless of table size. |
+| **`Microsoft.AspNetCore.OpenApi` + `Swashbuckle.AspNetCore.SwaggerUI`** | Combines .NET's built-in OpenAPI document generator (`/openapi/v1.json`) with Swagger UI (`/swagger`) without OpenAPI schema version conflicts. |
+| **`AddProblemDetails()` + `IExceptionHandler` (`GlobalExceptionHandler`)** | Standardizes `400`, `404`, and `500` error payloads as RFC `ProblemDetails`, logging full exceptions server-side while never leaking connection strings or stack traces to clients. |
+| **xUnit + EF Core InMemory** | Enables fast, isolated unit tests (`Guid`-named in-memory DBs per test) that run locally or in CI without needing SQL Server / Docker on Apple Silicon. |
 
-Query parameters:
+---
 
-| Parameter | Type | Default | Constraints / Notes |
-| --- | --- | --- | --- |
-| `status` | string | `null` | Optional: `open`, `in-progress`, `resolved` |
-| `search` | string | `null` | Optional case-insensitive title substring match |
-| `page` | int | `1` | Minimum `1` |
-| `pageSize` | int | `10` | `1` to `100` |
+## Assumptions
 
-Example:
+- **Single-workspace / unauthenticated scope:** Authentication, user accounts, and role-based authorization are not included; all endpoints are open for local and assessment evaluation.
+- **Canonical domain values:** Statuses are `open`, `in-progress`, and `resolved`; priorities are `low`, `medium`, and `high`. Input matching is case-insensitive and normalized to lowercase before persisting.
+- **Full replacement on `PUT /api/tickets/{id}`:** `PUT` expects `title`, `status`, and `priority` (plus optional `description`) rather than partial patching.
+- **UTC timestamps:** All `CreatedAt`, `UpdatedAt`, and `DeletedAt` timestamps are generated and stored as UTC (`DateTime.UtcNow`).
+- **Migrations run explicitly:** Schema updates are applied manually via `dotnet ef database update` rather than auto-migrating on app startup (safer for multi-instance or production Azure SQL deployments).
+- **InMemory vs. Azure SQL fidelity:** EF Core InMemory tests validate service logic and query composition, not SQL Server-specific check constraints, collations, or index execution plans.
+- **Pagination bounds:** `page` defaults to `1`, `pageSize` defaults to `10` and is capped at `100` to prevent unbounded queries.
 
-```http
-GET /api/tickets?status=open&search=login&page=1&pageSize=10
-```
+---
 
-Response (`200 OK`):
+## What I Would Improve With More Time
 
-```json
-{
-  "items": [
-    {
-      "id": 1,
-      "title": "Unable to sign in with SSO",
-      "description": "Users are redirected back to login page after SSO callback.",
-      "status": "open",
-      "priority": "high",
-      "createdAt": "2026-12-04T12:00:00Z",
-      "updatedAt": "2026-12-04T12:00:00Z"
-    }
-  ],
-  "totalCount": 1,
-  "page": 1,
-  "pageSize": 10,
-  "totalPages": 1
-}
-```
+1. **Integration tests against real SQL Server:** Add `WebApplicationFactory<Program>` + Testcontainers (or an ephemeral Azure SQL test DB in CI) to verify HTTP routing, CORS headers, `ProblemDetails` serialization, SQL check constraints, and SQL Server collation behavior end-to-end.
+2. **Authentication & Authorization:** Add JWT Bearer / Microsoft Entra ID authentication, per-user or role-based policies, and audit fields (`CreatedBy`, `UpdatedBy`, `DeletedBy`).
+3. **Partial updates (`PATCH`) & Optimistic Concurrency:** Support `PATCH /api/tickets/{id}` for status-only transitions and add a SQL `rowversion` concurrency token (`[Timestamp]`) to prevent lost updates on concurrent edits.
+4. **Restore & Audit endpoints:** Add `POST /api/tickets/{id}/restore` (using `IgnoreQueryFilters()`) and optional admin visibility into soft-deleted tickets.
+5. **Observability & Health Checks:** Add `/health` (with `AddDbContextCheck<AppDbContext>()`), structured logging (Serilog / OpenTelemetry), and rate limiting middleware.
+6. **Sorting & Multi-field Filtering:** Extend `GET /api/tickets` with `priority` filtering and allowlisted sort fields (`createdAt`, `updatedAt`, `priority`).
 
-### 2. Get Ticket by ID
+---
 
-`GET /api/tickets/{id}`
+## API Endpoints Reference
 
-- `200 OK`: Returns `TicketResponse`.
-- `404 Not Found`: Returned when the ticket does not exist.
+All endpoints return `application/json` and `ProblemDetails` / `ValidationProblemDetails` on errors (`400`, `404`, `500`).
 
-### 3. Create Ticket
-
-`POST /api/tickets`
-
-Request body:
-
-```json
-{
-  "title": "Unable to sign in with SSO",
-  "description": "Optional details up to 1000 characters",
-  "priority": "high"
-}
-```
-
-Validation rules:
-- `title`: Required, non-whitespace, max `120` characters.
-- `description`: Optional, max `1000` characters.
-- `priority`: `low`, `medium`, or `high` (defaults to `medium` if omitted).
-- Initial `status` is always `open`; `createdAt` and `updatedAt` are stored in UTC.
-
-Responses:
-- `201 Created` with `Location` header and `TicketResponse` body.
-- `400 Bad Request` (`ValidationProblemDetails`) if invalid.
-
-### 4. Update Ticket
-
-`PUT /api/tickets/{id}`
-
-Request body:
-
-```json
-{
-  "title": "SSO callback redirect issue",
-  "description": "Updated root cause notes.",
-  "status": "in-progress",
-  "priority": "high"
-}
-```
-
-Validation rules:
-- `title`: Required, non-whitespace, max `120` characters.
-- `description`: Optional, max `1000` characters.
-- `status`: Required (`open`, `in-progress`, `resolved`).
-- `priority`: Required (`low`, `medium`, `high`).
-
-Responses:
-- `200 OK` with updated `TicketResponse`.
-- `400 Bad Request` if validation fails.
-- `404 Not Found` if the ticket does not exist.
-
-### 5. Delete Ticket
-
-`DELETE /api/tickets/{id}`
-
-Responses:
-- `204 No Content` on success.
-- `404 Not Found` if the ticket does not exist.
-
-### 6. Ticket Summary
-
-`GET /api/tickets/summary`
-
-Calculated via database-side `GROUP BY` aggregations.
-
-Response (`200 OK`):
-
-```json
-{
-  "totalTickets": 6,
-  "byStatus": {
-    "open": 3,
-    "in-progress": 2,
-    "resolved": 1
-  },
-  "byPriority": {
-    "low": 2,
-    "medium": 2,
-    "high": 2
-  }
-}
-```
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `/api/tickets` | List tickets with optional `status`, `search`, `page` (default `1`), `pageSize` (default `10`, max `100`) |
+| `GET` | `/api/tickets/{id}` | Get a single non-deleted ticket by ID (`404` if missing or soft-deleted) |
+| `POST` | `/api/tickets` | Create a new ticket (`title` required max 120, `description` optional max 1000, `priority` low/medium/high) |
+| `PUT` | `/api/tickets/{id}` | Update `title`, `description`, `status` (`open`, `in-progress`, `resolved`), and `priority` |
+| `DELETE` | `/api/tickets/{id}` | Soft-delete a ticket (`204 No Content`, or `404` if missing / already deleted) |
+| `GET` | `/api/tickets/summary` | Total count plus counts grouped by status and priority via DB-side `GROUP BY` |
