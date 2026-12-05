@@ -57,6 +57,18 @@ public class AppDbContext : DbContext
             entity.Property(t => t.UpdatedAt)
                 .IsRequired();
 
+            entity.Property(t => t.IsDeleted)
+                .IsRequired()
+                .HasDefaultValue(false);
+
+            entity.Property(t => t.DeletedAt)
+                .IsRequired(false);
+
+            entity.HasQueryFilter(t => !t.IsDeleted);
+
+            entity.HasIndex(t => t.IsDeleted)
+                .HasDatabaseName("IX_Tickets_IsDeleted");
+
             entity.HasIndex(t => t.Status)
                 .HasDatabaseName("IX_Tickets_Status");
 

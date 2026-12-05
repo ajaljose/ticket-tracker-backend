@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204125554_InitialCreate";
+    public override string LastMigrationId => "20261205050823_AddTicketSoftDelete";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -38,9 +38,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("datetime2");
 
+                b.Property<DateTime?>("DeletedAt")
+                    .HasColumnType("datetime2");
+
                 b.Property<string>("Description")
                     .HasMaxLength(1000)
                     .HasColumnType("nvarchar(1000)");
+
+                b.Property<bool>("IsDeleted")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("Priority")
                     .IsRequired()
@@ -68,6 +76,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CreatedAt")
                     .HasDatabaseName("IX_Tickets_CreatedAt");
+
+                b.HasIndex("IsDeleted")
+                    .HasDatabaseName("IX_Tickets_IsDeleted");
 
                 b.HasIndex("Priority")
                     .HasDatabaseName("IX_Tickets_Priority");

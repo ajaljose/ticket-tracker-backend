@@ -188,7 +188,11 @@ public class TicketService : ITicketService
             return false;
         }
 
-        _dbContext.Tickets.Remove(ticket);
+        var utcNow = DateTime.UtcNow;
+        ticket.IsDeleted = true;
+        ticket.DeletedAt = utcNow;
+        ticket.UpdatedAt = utcNow;
+
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return true;

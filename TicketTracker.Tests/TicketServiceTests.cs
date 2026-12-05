@@ -138,7 +138,7 @@ public class TicketServiceTests
     }
 
     [Fact]
-    public async Task DeleteTicketAsync_WhenTicketExists_RemovesTicketAndReturnsTrue()
+    public async Task DeleteTicketAsync_WhenTicketExists_SoftDeletesTicketAndExcludesFromQueries()
     {
         await using var context = CreateInMemoryContext();
         var service = new TicketService(context);
@@ -149,12 +149,34 @@ public class TicketServiceTests
             Priority = TicketPriorities.Low
         });
 
+        await Task.Delay(15);
+
         var deleted = await service.DeleteTicketAsync(created.Id);
         var fetchedAfterDelete = await service.GetTicketByIdAsync(created.Id);
+        var listAfterDelete = await service.GetTicketsAsync();
+        var summaryAfterDelete = await service.GetSummaryAsync();
+        var deleteAgain = await service.DeleteTicketAsync(created.Id);
+        var updateAfterDelete = await service.UpdateTicketAsync(created.Id, new UpdateTicketRequest
+        {
+            Title = "Updated after delete",
+            Status = TicketStatuses.Resolved,
+            Priority = TicketPriorities.High
+        });
 
         Assert.True(deleted);
         Assert.Null(fetchedAfterDelete);
+        Assert.Equal(0, listAfterDelete.TotalCount);
+        Assert.Empty(listAfterDelete.Items);
+        Assert.Equal(0, summaryAfterDelete.TotalTickets);
+        Assert.False(deleteAgain);
+        Assert.Null(updateAfterDelete);
         Assert.Empty(context.Tickets);
+
+        var persisted = await context.Tickets.IgnoreQueryFilters().SingleAsync(t => t.Id == created.Id);
+        Assert.True(persisted.IsDeleted);
+        Assert.NotNull(persisted.DeletedAt);
+        Assert.Equal(DateTimeKind.Utc, persisted.DeletedAt.Value.Kind);
+        Assert.True(persisted.UpdatedAt > created.UpdatedAt);
     }
 
     [Fact]
