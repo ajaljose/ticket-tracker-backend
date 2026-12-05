@@ -1,29 +1,41 @@
-# Build output
-[Bb]in/
-[Oo]bj/
 
-# Visual Studio / VS Code
+# Build output
+**/bin/
+**/obj/
+
+# NuGet
+.nuget/
+**/.nuget/
+
+# Local development
+.local/
+
+# IDE settings
 .vs/
+.idea/
 .vscode/
 
 # User-specific files
 *.user
 *.suo
-
-# .NET generated files
-*.dll
-*.pdb
-
-# Logs
-*.log
-
-# macOS
-.DS_Store
+*.userosscache
+*.sln.docstates
 
 # Environment and secrets
 .env
 .env.*
 !.env.example
+appsettings.Local.json
+appsettings.Development.json
 
-# User Secrets
-secrets.json
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test results
+TestResults/
+**/bin/
+**/obj/
