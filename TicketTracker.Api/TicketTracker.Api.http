@@ -5,7 +5,23 @@ Accept: application/json
 
 ###
 
-GET {{TicketTracker.Api_HostAddress}}/weatherforecast/
+GET {{TicketTracker.Api_HostAddress}}/api/tickets?page=1&pageSize=10
 Accept: application/json
+
+###
+
+GET {{TicketTracker.Api_HostAddress}}/api/tickets/summary
+Accept: application/json
+
+###
+
+POST {{TicketTracker.Api_HostAddress}}/api/tickets
+Content-Type: application/json
+
+{
+  "title": "Unable to sign in with SSO",
+  "description": "Users are redirected back to login page after SSO callback.",
+  "priority": "high"
+}
 
 ###

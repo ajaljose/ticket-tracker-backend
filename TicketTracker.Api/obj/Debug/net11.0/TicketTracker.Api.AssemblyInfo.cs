@@ -10,10 +10,11 @@
 using System;
 using System.Reflection;
 
+[assembly: Microsoft.Extensions.Configuration.UserSecrets.UserSecretsIdAttribute("49211b5b-8435-44aa-82e8-5d9fd4ce15e8")]
 [assembly: System.Reflection.AssemblyCompanyAttribute("TicketTracker.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+946444d252a9d37438fdf8d5b6d0b320ed42002a")]
 [assembly: System.Reflection.AssemblyProductAttribute("TicketTracker.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("TicketTracker.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
